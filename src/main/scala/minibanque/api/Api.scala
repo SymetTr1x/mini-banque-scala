@@ -14,4 +14,5 @@ final class Api(service: BanqueService):
     Endpoints.withdraw.zServerLogic((id, r) => service.retirer(id, r.montant).mapError(HttpErrors.fromDomain)),
     Endpoints.transfer.zServerLogic(r => service.virer(r.source, r.destination, r.montant).mapError(HttpErrors.fromDomain)),
     Endpoints.history.zServerLogic(_ => service.historique)
+    // TODO once part C is merged: GET /transactions/export (CSV of the history) and GET /comptes/top?n= (top N accounts by balance)
   )
