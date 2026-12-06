@@ -119,5 +119,29 @@ object ApiSpec extends ZIOSpecDefault:
       call(Method.GET, "/transactions").map { case (status, corps) =>
         assertTrue(status == Status.Ok, corps.contains("Depot"))
       }
+    },
+    test("GET /transactions/export returns the history as a CSV file") {
+      for
+        requete <- ZIO.fromEither(URL.decode("/transactions/export"))
+        reponse <- ZIO.scoped(routes.runZIO(Request.get(requete)))
+        corps <- reponse.body.asString
+      yield assertTrue(
+        reponse.status == Status.Ok,
+        reponse.header(Header.ContentType).exists(_.mediaType == MediaType.text.csv),
+        reponse.rawHeader("Content-Disposition").exists(_.contains("transactions.csv")),
+        corps == Rapports.exporterCsv(Vector(Transaction(new UUID(1, 1), TypeTransaction.Depot, BigDecimal(10), None, Some(existing), date)))
+      )
+    },
+    test("GET /comptes/top returns the richest accounts, and 400 when n is not positive") {
+      for
+        ok <- call(Method.GET, "/comptes/top?n=1")
+        parDefaut <- call(Method.GET, "/comptes/top")
+        invalide <- call(Method.GET, "/comptes/top?n=0")
+      yield assertTrue(
+        ok._1 == Status.Ok,
+        ok._2.contains("Ada"),
+        parDefaut._1 == Status.Ok,
+        invalide._1 == Status.BadRequest
+      )
     }
   )

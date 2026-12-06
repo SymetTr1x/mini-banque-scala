@@ -1,10 +1,10 @@
 # Mini-banque Scala
 
-Projet de programmation fonctionnelle à Polytech. L’objectif est de réaliser une API REST de gestion de comptes bancaires en mémoire. Elle permettra de créer, modifier et supprimer des comptes, d’effectuer des dépôts, des retraits et des virements, d’exporter l’historique en CSV et de classer les comptes par solde.
+Projet de programmation fonctionnelle à Polytech : une API REST de gestion de comptes bancaires en mémoire, écrite en Scala 3 avec ZIO et Tapir. Elle permet de créer, modifier et supprimer des comptes, de faire des dépôts, des retraits et des virements, d’exporter l’historique en CSV et de classer les comptes par solde. Le contrat de l’API est publié avec Swagger.
 
 ## Installation
 
-Installer Java 21 et sbt. Depuis un terminal avec accès au dépôt, exécuter les commandes suivantes. Le projet reprend les versions de Scala et de ZIO utilisées dans les exercices du cours.
+Prérequis : Java 21 (ou plus récent) et [sbt](https://www.scala-sbt.org/download/). sbt télécharge lui-même Scala et toutes les dépendances au premier lancement.
 
 ```sh
 git clone https://github.com/SymetTr1x/mini-banque-scala.git
@@ -12,27 +12,126 @@ cd mini-banque-scala
 sbt test
 ```
 
-Le projet utilise l’arborescence standard de sbt. Les sources sont dans `src/main/scala/minibanque`, les tests dans `src/test/scala/minibanque`.
+## Lancement
 
-## Service bancaire
+```sh
+sbt run
+```
 
-L’API HTTP peut créer une seule instance du service avec `minibanque.BanqueEnMemoire.creer` au démarrage et la partager entre les routes. Les tests de routes peuvent fournir une implémentation de `minibanque.BanqueService` avec des réponses prédéfinies.
+Le serveur écoute sur `http://localhost:8080`. La variable d’environnement `PORT` permet d’en changer, par exemple `PORT=9000 sbt run`. L’interface Swagger est disponible sur <http://localhost:8080/docs> et le contrat OpenAPI sur <http://localhost:8080/docs/docs.yaml>.
 
-- Un compte démarre à zéro. Le titulaire est normalisé en retirant les espaces aux extrémités, puis doit rester non vide. La modification porte sur le titulaire. La suppression exige un solde nul.
-- Les montants des dépôts, retraits et virements doivent être strictement positifs. Un virement exige deux comptes distincts et un solde suffisant sur le compte source. Les montants utilisent `BigDecimal`.
-- `deposer`, `retirer` et `virer` renvoient la transaction enregistrée. `historique` renvoie les opérations réussies dans leur ordre d’application, y compris celles des comptes supprimés. La date UTC est capturée à la préparation de chaque opération.
-- `CompteIntrouvable` peut être renvoyée en HTTP 404. `MontantInvalide`, `TitulaireInvalide` et `VirementMemeCompte` correspondent à HTTP 400. `SoldeInsuffisant` et `SoldeNonNul` correspondent à HTTP 409.
+Les données sont en mémoire : un redémarrage les réinitialise.
+
+## Endpoints
+
+| Méthode | Chemin | Rôle | Succès | Erreurs |
+|---|---|---|---|---|
+| `POST` | `/comptes` | Crée un compte avec un solde nul | 201 | 400 |
+| `GET` | `/comptes` | Liste les comptes | 200 | |
+| `PUT` | `/comptes/{id}` | Change le titulaire | 200 | 400, 404 |
+| `DELETE` | `/comptes/{id}` | Supprime un compte dont le solde est nul | 204 | 404, 409 |
+| `GET` | `/comptes/top?n=10` | Les `n` comptes au plus grand solde (`n` ≥ 1, 10 par défaut) | 200 | 400 |
+| `POST` | `/comptes/{id}/depot` | Dépose un montant | 201 | 400, 404 |
+| `POST` | `/comptes/{id}/retrait` | Retire un montant | 201 | 400, 404, 409 |
+| `POST` | `/virements` | Vire un montant d’un compte à un autre, de façon atomique | 201 | 400, 404, 409 |
+| `GET` | `/transactions` | Historique des opérations réussies, en JSON | 200 | |
+| `GET` | `/transactions/export` | Le même historique en CSV | 200 | |
+
+Les erreurs métier sont renvoyées en JSON, par exemple `{"error":"insufficient_balance","message":"..."}`.
+
+- **404** : le compte n’existe pas.
+- **400** : la requête ne peut jamais réussir (montant négatif ou nul, titulaire vide, virement vers le même compte, JSON ou UUID invalide).
+- **409** : la requête est valide mais l’état actuel l’empêche (solde insuffisant, suppression d’un compte non vide).
+
+## Exemples avec curl
+
+Avec le serveur lancé et `jq` installé :
+
+```sh
+# Créer deux comptes et garder leurs identifiants
+ADA=$(curl -s -X POST localhost:8080/comptes -H 'Content-Type: application/json' -d '{"titulaire":"Ada"}' | jq -r .id)
+GRACE=$(curl -s -X POST localhost:8080/comptes -H 'Content-Type: application/json' -d '{"titulaire":"Grace"}' | jq -r .id)
+
+# Déposer, retirer, virer
+curl -X POST localhost:8080/comptes/$ADA/depot -H 'Content-Type: application/json' -d '{"montant":100}'
+curl -X POST localhost:8080/comptes/$ADA/retrait -H 'Content-Type: application/json' -d '{"montant":20.5}'
+curl -X POST localhost:8080/virements -H 'Content-Type: application/json' \
+  -d "{\"source\":\"$ADA\",\"destination\":\"$GRACE\",\"montant\":30}"
+
+# Un virement trop élevé est refusé (409) et ne modifie aucun compte
+curl -i -X POST localhost:8080/virements -H 'Content-Type: application/json' \
+  -d "{\"source\":\"$ADA\",\"destination\":\"$GRACE\",\"montant\":1000}"
+
+# Consulter
+curl localhost:8080/comptes
+curl 'localhost:8080/comptes/top?n=1'
+curl localhost:8080/transactions
+
+# Exporter l'historique dans un fichier
+curl -o transactions.csv localhost:8080/transactions/export
+
+# Renommer, puis supprimer un compte (il doit être vide : sinon 409)
+curl -X PUT localhost:8080/comptes/$GRACE -H 'Content-Type: application/json' -d '{"titulaire":"Grace Hopper"}'
+curl -X POST localhost:8080/comptes/$GRACE/retrait -H 'Content-Type: application/json' -d '{"montant":30}'
+curl -i -X DELETE localhost:8080/comptes/$GRACE
+```
+
+Sans `jq`, il suffit de copier l’`id` renvoyé par la création à la main.
+
+Exemple d’export CSV :
+
+```csv
+id,type,montant,compteSource,compteDest,date
+ca0871a6-b8fd-4654-9588-34d959ffddf0,Depot,100,,06136961-7d51-4085-ae92-30913392ed5a,2026-12-06T20:38:08.480710779Z
+534d8292-1077-478b-8b1c-90a33be2c15d,Retrait,20.5,06136961-7d51-4085-ae92-30913392ed5a,,2026-12-06T20:38:08.498138140Z
+8bd9048d-1347-44c8-8d4d-bc46fda519cd,Virement,30,06136961-7d51-4085-ae92-30913392ed5a,f40dd556-26ec-4e8c-bfac-1910a4f20033,2026-12-06T20:38:08.511713520Z
+```
+
+## Règles métier
+
+- Un compte démarre à zéro. Le titulaire est débarrassé des espaces aux extrémités et ne doit pas être vide. La suppression exige un solde nul.
+- Les montants sont des `BigDecimal` strictement positifs. Un virement exige deux comptes distincts et un solde suffisant sur le compte source.
+- L’historique contient les opérations réussies dans leur ordre d’application, y compris celles des comptes supprimés. Les dates sont en UTC.
+- Le classement trie par solde décroissant. À solde égal, il départage par titulaire puis par identifiant, pour que le résultat ne dépende pas de l’ordre interne des comptes.
 
 ## Concurrence
 
-Les comptes et l’historique sont stockés en mémoire dans un même `Ref` ZIO. Un seul `Ref.modify` vérifie le solde courant, applique le débit et le crédit, puis ajoute la transaction. Un refus conserve l’état courant. Un redémarrage réinitialise les données.
+Les comptes et l’historique sont stockés dans un même `Ref` ZIO. Chaque opération est une fonction pure de l’état courant vers le nouvel état, appliquée par un seul `Ref.modify`. Pour un virement, cette fonction vérifie le solde, débite la source, crédite la destination et ajoute la transaction. `Ref.modify` est atomique : aucune autre opération ne peut s’intercaler, et un refus laisse l’état inchangé. Il n’y a ni verrou ni état intermédiaire visible.
 
-Le test de concurrence lance 1 000 virements d’une unité entre deux comptes, avec 600 unités au départ. Il vérifie 600 succès, 400 refus, la conservation de la somme des soldes et la présence de chaque virement réussi dans l’historique.
+L’export CSV et le classement sont des fonctions pures (`Rapports`) appliquées à un instantané lu en une fois. Ils reflètent donc toujours un état cohérent, même pendant des virements.
+
+Le test `applique atomiquement 1 000 virements concurrents sur les mêmes comptes` le prouve : il lance 1 000 virements d’une unité en parallèle depuis un compte qui en contient 600. Il vérifie exactement 600 succès et 400 refus, l’absence de solde négatif, la conservation de la somme des soldes et la présence de chaque virement réussi dans l’historique.
+
+## Tests
+
+```sh
+sbt test
+```
+
+| Fichier | Contenu |
+|---|---|
+| `BanqueEnMemoireSpec` | Règles métier du service et test de concurrence |
+| `RapportsSpec` | Export CSV et classement des comptes |
+| `api/ApiSpec` | Routes HTTP et codes de retour, avec un service bouchonné |
+
+## Structure
+
+```
+src/main/scala/minibanque/
+├── Compte.scala, Transaction.scala   modèles
+├── BanqueService.scala               contrat du service et ADT des erreurs
+├── BanqueEnMemoire.scala             implémentation sur un Ref ZIO
+├── Rapports.scala                    export CSV et top N, en fonctions pures
+├── Main.scala                        point d'entrée du serveur
+└── api/
+    ├── Endpoints.scala               description des routes (sert aussi à Swagger)
+    ├── Api.scala                     branchement des routes sur le service
+    ├── Dtos.scala                    corps des requêtes et codecs JSON
+    └── HttpErrors.scala              erreurs métier → codes HTTP
+```
 
 ## Répartition
 
-- **A — Service bancaire.** État en mémoire avec ZIO, opérations atomiques et tests de concurrence.
-- **B — API REST.** Routes Tapir, JSON, codes HTTP et point d’entrée. Swagger si le temps le permet.
-- **C — Fonctions pures et documentation.** Export CSV, classement par solde, tests unitaires, build et exemples d’utilisation.
-
-Le démarrage via `sbt run` dépend du point d’entrée de la partie B.
+- **A : service bancaire.** État en mémoire avec ZIO, opérations atomiques et tests de concurrence.
+- **B : API REST.** Routes Tapir, JSON, codes HTTP, point d’entrée et Swagger.
+- **C : fonctions pures et documentation.** Export CSV, classement par solde, tests unitaires, build et README.
