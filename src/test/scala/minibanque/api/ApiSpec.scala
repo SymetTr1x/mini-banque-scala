@@ -129,7 +129,7 @@ object ApiSpec extends ZIOSpecDefault:
         reponse.status == Status.Ok,
         reponse.header(Header.ContentType).exists(_.mediaType == MediaType.text.csv),
         reponse.rawHeader("Content-Disposition").exists(_.contains("transactions.csv")),
-        corps == Rapports.exporterCsv(Vector(Transaction(new UUID(1, 1), TypeTransaction.Depot, BigDecimal(10), None, Some(existing), date)))
+        corps == Rapports.exportCsv(Vector(Transaction(new UUID(1, 1), TypeTransaction.Depot, BigDecimal(10), None, Some(existing), date)))
       )
     },
     test("GET /comptes/top returns the richest accounts, and 400 when n is not positive") {

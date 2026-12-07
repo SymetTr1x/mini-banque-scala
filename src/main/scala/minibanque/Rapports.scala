@@ -1,51 +1,51 @@
 package minibanque
 
-/** Rapports calculés à partir d'un instantané des données.
+/** Reports computed from a snapshot of the data.
   *
-  * Ce sont des fonctions pures : elles ne lisent pas l'état de la banque et ne produisent aucun effet. L'appelant lit
-  * l'historique ou les comptes avec un seul `Ref.get` puis les passe ici. Chaque rapport repose donc sur un état
-  * cohérent, même si des virements s'exécutent en parallèle.
+  * These are pure functions: they do not read the bank state and have no effects. The caller reads the history or the
+  * accounts with a single `Ref.get` and passes them here, so each report is based on a consistent state, even while
+  * transfers run concurrently.
   */
 object Rapports:
 
-  /** Colonnes de l'export, dans l'ordre des champs de [[Transaction]]. */
-  val enTeteCsv: String = "id,type,montant,compteSource,compteDest,date"
+  /** Export columns, in the order of the fields of [[Transaction]]. */
+  val csvHeader: String = "id,type,montant,compteSource,compteDest,date"
 
-  /** Exporte l'historique au format CSV, une transaction par ligne, dans l'ordre reçu.
+  /** Exports the history as CSV, one transaction per line, in the order received.
     *
-    * La première ligne contient les noms des colonnes. Chaque ligne se termine par `\n`, la dernière comprise. Un compte
-    * absent (source d'un dépôt, destination d'un retrait) donne un champ vide. Les montants sont écrits sans notation
-    * scientifique et les dates au format ISO 8601 en UTC.
+    * The first line holds the column names. Every line ends with `\n`, the last one included. A missing account (source
+    * of a deposit, destination of a withdrawal) gives an empty field. Amounts are written without scientific notation
+    * and dates in ISO 8601 format, in UTC.
     *
-    * Aucun champ ne peut contenir de virgule, de guillemet ni de retour à la ligne (UUID, type, nombre, date). L'échappement
-    * CSV est donc inutile ici. Il deviendrait nécessaire si l'on ajoutait une colonne de texte libre comme le titulaire.
+    * No field can contain a comma, a quote or a line break (UUID, type, number, date), so CSV escaping is not needed
+    * here. It would become necessary if a free-text column such as the holder were added.
     */
-  def exporterCsv(transactions: Seq[Transaction]): String =
-    val lignes = enTeteCsv +: transactions.map(ligneCsv)
-    lignes.mkString("", "\n", "\n")
+  def exportCsv(transactions: Seq[Transaction]): String =
+    val lines = csvHeader +: transactions.map(csvLine)
+    lines.mkString("", "\n", "\n")
 
-  private def ligneCsv(t: Transaction): String =
+  private def csvLine(t: Transaction): String =
     List(
       t.id.toString,
       t.typeTransaction.toString,
-      // toPlainString évite les écritures comme « 1E+3 » qu'un tableur interpréterait mal.
+      // toPlainString avoids forms such as "1E+3" that a spreadsheet would misread.
       t.montant.bigDecimal.toPlainString,
       t.compteSource.fold("")(_.toString),
       t.compteDest.fold("")(_.toString),
       t.date.toString
     ).mkString(",")
 
-  /** Renvoie les `n` comptes les mieux dotés, du plus grand solde au plus petit.
+  /** Returns the `n` accounts with the highest balance, from the largest balance to the smallest.
     *
-    * À solde égal, les comptes sont départagés par titulaire puis par identifiant. Le résultat ne dépend donc pas de
-    * l'ordre d'entrée, qui vient d'une `Map` sans ordre garanti. Si `n` est négatif ou nul, la liste est vide. S'il
-    * dépasse le nombre de comptes, tous les comptes sont renvoyés.
+    * Equal balances are ordered by holder, then by id, so the result does not depend on the input order, which comes
+    * from a `Map` with no guaranteed order. If `n` is zero or negative, the list is empty. If it exceeds the number of
+    * accounts, all accounts are returned.
     */
-  def topComptes(comptes: Seq[Compte], n: Int): List[Compte] =
+  def topAccounts(accounts: Seq[Compte], n: Int): List[Compte] =
     if n <= 0 then Nil
-    else comptes.sorted(using ordreParSoldeDecroissant).take(n).toList
+    else accounts.sorted(using byBalanceDescending).take(n).toList
 
-  private val ordreParSoldeDecroissant: Ordering[Compte] =
+  private val byBalanceDescending: Ordering[Compte] =
     Ordering
       .by[Compte, BigDecimal](_.solde)
       .reverse

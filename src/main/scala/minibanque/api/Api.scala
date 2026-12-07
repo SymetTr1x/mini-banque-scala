@@ -14,6 +14,6 @@ final class Api(service: BanqueService):
     Endpoints.withdraw.zServerLogic((id, r) => service.retirer(id, r.montant).mapError(HttpErrors.fromDomain)),
     Endpoints.transfer.zServerLogic(r => service.virer(r.source, r.destination, r.montant).mapError(HttpErrors.fromDomain)),
     Endpoints.history.zServerLogic(_ => service.historique),
-    Endpoints.exportHistory.zServerLogic(_ => service.historique.map(Rapports.exporterCsv)),
-    Endpoints.topAccounts.zServerLogic(n => service.lister.map(Rapports.topComptes(_, n)))
+    Endpoints.exportHistory.zServerLogic(_ => service.historique.map(Rapports.exportCsv)),
+    Endpoints.topAccounts.zServerLogic(n => service.lister.map(Rapports.topAccounts(_, n)))
   )
