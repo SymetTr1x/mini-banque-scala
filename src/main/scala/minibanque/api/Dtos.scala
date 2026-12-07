@@ -3,6 +3,7 @@ package minibanque.api
 import java.util.UUID
 import minibanque.{Compte, Transaction, TypeTransaction}
 import sttp.tapir.Schema
+import sttp.tapir.Schema.annotations.{description, encodedExample}
 import zio.json.*
 
 final case class CreateAccount(titulaire: String) derives Schema
@@ -13,11 +14,19 @@ final case class UpdateAccount(titulaire: String) derives Schema
 object UpdateAccount:
   given JsonCodec[UpdateAccount] = DeriveJsonCodec.gen
 
-final case class AmountRequest(montant: BigDecimal) derives Schema
+private final val AmountRule = "Strictly positive, with at most 2 decimal places"
+
+final case class AmountRequest(
+    @description(AmountRule) @encodedExample(10.25) montant: BigDecimal
+) derives Schema
 object AmountRequest:
   given JsonCodec[AmountRequest] = DeriveJsonCodec.gen
 
-final case class TransferRequest(source: UUID, destination: UUID, montant: BigDecimal) derives Schema
+final case class TransferRequest(
+    source: UUID,
+    destination: UUID,
+    @description(AmountRule) @encodedExample(10.25) montant: BigDecimal
+) derives Schema
 object TransferRequest:
   given JsonCodec[TransferRequest] = DeriveJsonCodec.gen
 

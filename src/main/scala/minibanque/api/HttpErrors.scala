@@ -10,7 +10,7 @@ object HttpErrors:
     case CompteIntrouvable(id) =>
       (StatusCode.NotFound, HttpError("account_not_found", s"No account with id $id"))
     case MontantInvalide(montant) =>
-      (StatusCode.BadRequest, HttpError("invalid_amount", s"Amount must be strictly positive (got $montant)"))
+      (StatusCode.BadRequest, HttpError("invalid_amount", s"Amount must be strictly positive, with at most 2 decimal places (got $montant)"))
     case TitulaireInvalide =>
       (StatusCode.BadRequest, HttpError("invalid_holder", "Account holder must not be blank"))
     case VirementMemeCompte(id) =>
