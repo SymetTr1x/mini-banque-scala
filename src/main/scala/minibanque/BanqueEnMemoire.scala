@@ -31,6 +31,7 @@ final class BanqueEnMemoire private (ref: Ref[BanqueEnMemoire.Etat]) extends Ban
       id <- Random.nextUUID
       compte = Compte(id, titulaire, BigDecimal(0))
       ajoute <- ref.modify { etat =>
+        // Une collision d'UUID déclenche un nouvel essai et préserve le compte existant.
         if etat.compteParId.contains(id) then (false, etat)
         else (true, etat.avecCompte(compte))
       }
@@ -56,7 +57,7 @@ final class BanqueEnMemoire private (ref: Ref[BanqueEnMemoire.Etat]) extends Ban
     }
 
   override def lister: UIO[List[Compte]] =
-    ref.get.map(_.compteParId.values.toList)
+    ref.get.map(_.compteParId.values.toList.sortBy(compte => (compte.titulaire, compte.id.toString)))
 
   override def historique: UIO[Vector[Transaction]] =
     ref.get.map(_.historique)
@@ -118,8 +119,9 @@ final class BanqueEnMemoire private (ref: Ref[BanqueEnMemoire.Etat]) extends Ban
       destination: Option[UUID]
   ): IO[ErreurBanque, Transaction] =
     for
-      _ <- ZIO.fail(MontantInvalide(montant)).when(montant <= 0)
+      _ <- ZIO.fail(MontantInvalide(montant)).when(montant <= 0 || montant.bigDecimal.stripTrailingZeros().scale() > 2)
       id <- Random.nextUUID
+      // L'horodatage précède la mise à jour. Sous concurrence, seul l'ordre d'insertion fait foi.
       date <- Clock.instant
     yield Transaction(id, typeTransaction, montant, source, destination, date)
 
