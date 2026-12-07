@@ -33,7 +33,7 @@ object ApiSpec extends ZIOSpecDefault:
       else ZIO.fail(AccountNotFound(id))
     def listAccounts = ZIO.succeed(List(account))
     def deposit(id: UUID, amount: BigDecimal) =
-      if amount <= 0 || amount.scale > 2 then ZIO.fail(InvalidAmount(amount))
+      if amount <= 0 || amount.bigDecimal.stripTrailingZeros.scale > 2 then ZIO.fail(InvalidAmount(amount))
       else if id != existing then ZIO.fail(AccountNotFound(id))
       else ZIO.succeed(transaction(TransactionType.Deposit, amount, None, Some(id)))
     def withdraw(id: UUID, amount: BigDecimal) =
@@ -107,7 +107,7 @@ object ApiSpec extends ZIOSpecDefault:
     },
     test("an amount with a fraction of a cent returns 400 and states the rule") {
       call(Method.POST, s"/accounts/$existing/deposit", Some("""{"amount":0.001}""")).map { case (status, body) =>
-        assertTrue(status == Status.BadRequest, body.contains("invalid_amount"), body.contains("at most 2 decimal places"))
+        assertTrue(status == Status.BadRequest, body.contains("invalid_amount"), body.contains("representable in whole cents"))
       }
     },
     test("POST /accounts/{id}/withdrawal returns 409 when the balance is insufficient") {
