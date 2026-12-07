@@ -10,15 +10,24 @@ import DomainCodecs.given
 
 /** Endpoint descriptions only. They drive both the routes and the OpenAPI contract. */
 object Endpoints:
-  private val base = endpoint.errorOut(statusCode.and(jsonBody[HttpError]))
-
+  private val base = endpoint
   private val accounts = base.in("comptes").tag("Accounts")
   private val accountId = path[UUID]("id").description("Account identifier")
+
+  /** Every status listed here shows up in the OpenAPI contract with the `HttpError` body. */
+  private def errors(codes: StatusCode*) =
+    codes.foldLeft(statusCode)((output, code) => output.description(code, reason(code))).and(jsonBody[HttpError])
+
+  private def reason(code: StatusCode): String = code match
+    case StatusCode.NotFound => "Account not found"
+    case StatusCode.Conflict => "The current balance does not allow the operation"
+    case _                   => "Invalid request"
 
   val createAccount =
     accounts.post
       .summary("Create an account with a zero balance")
       .in(jsonBody[CreateAccount])
+      .errorOut(errors(StatusCode.BadRequest))
       .out(statusCode(StatusCode.Created).and(jsonBody[Compte]))
 
   val listAccounts =
@@ -31,12 +40,14 @@ object Endpoints:
       .summary("Change the holder of an account")
       .in(accountId)
       .in(jsonBody[UpdateAccount])
+      .errorOut(errors(StatusCode.BadRequest, StatusCode.NotFound))
       .out(jsonBody[Compte])
 
   val deleteAccount =
     accounts.delete
       .summary("Delete an account, which must have a zero balance")
       .in(accountId)
+      .errorOut(errors(StatusCode.BadRequest, StatusCode.NotFound, StatusCode.Conflict))
       .out(statusCode(StatusCode.NoContent))
 
   val deposit =
@@ -44,6 +55,7 @@ object Endpoints:
       .summary("Deposit money into an account")
       .in(accountId / "depot")
       .in(jsonBody[AmountRequest])
+      .errorOut(errors(StatusCode.BadRequest, StatusCode.NotFound))
       .out(statusCode(StatusCode.Created).and(jsonBody[Transaction]))
 
   val withdraw =
@@ -51,6 +63,7 @@ object Endpoints:
       .summary("Withdraw money from an account")
       .in(accountId / "retrait")
       .in(jsonBody[AmountRequest])
+      .errorOut(errors(StatusCode.BadRequest, StatusCode.NotFound, StatusCode.Conflict))
       .out(statusCode(StatusCode.Created).and(jsonBody[Transaction]))
 
   val transfer =
@@ -59,6 +72,7 @@ object Endpoints:
       .in("virements")
       .summary("Atomically transfer money between two accounts")
       .in(jsonBody[TransferRequest])
+      .errorOut(errors(StatusCode.BadRequest, StatusCode.NotFound, StatusCode.Conflict))
       .out(statusCode(StatusCode.Created).and(jsonBody[Transaction]))
 
   val history =
