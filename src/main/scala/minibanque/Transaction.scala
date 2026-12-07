@@ -6,7 +6,7 @@ import java.util.UUID
 enum TypeTransaction:
   case Depot, Retrait, Virement
 
-/** Un dépôt renseigne la destination, un retrait la source et un virement les deux. */
+/** Deposits have a destination, withdrawals have a source, and transfers have both. */
 final case class Transaction(
     id: UUID,
     typeTransaction: TypeTransaction,

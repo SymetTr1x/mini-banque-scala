@@ -2,7 +2,7 @@ package minibanque
 
 import java.util.UUID
 import zio.{Clock, ZIO}
-import zio.test.{ZIOSpecDefault, assertTrue, suite, test}
+import zio.test.{TestRandom, ZIOSpecDefault, assertTrue, suite, test}
 
 import ErreurBanque.*
 
@@ -28,6 +28,18 @@ object BanqueEnMemoireSpec extends ZIOSpecDefault:
         apres.isEmpty,
         historique.isEmpty
       )
+    },
+    test("retries an account ID collision without overwriting the existing account") {
+      val firstId = new UUID(0, 1)
+      val nextId = new UUID(0, 2)
+
+      for
+        _ <- TestRandom.feedUUIDs(firstId, firstId, nextId)
+        bank <- BanqueEnMemoire.creer
+        first <- bank.creer("Ada")
+        second <- bank.creer("Grace")
+        accounts <- bank.lister
+      yield assertTrue(first.id == firstId, second.id == nextId, accounts == List(first, second))
     },
     test("refuse les titulaires vides") {
       for

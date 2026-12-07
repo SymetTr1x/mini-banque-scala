@@ -3,7 +3,7 @@ package minibanque
 import java.util.UUID
 import zio.{IO, UIO}
 
-/** Erreurs métier que la couche HTTP peut traduire en réponses client. */
+/** Domain errors that the HTTP layer can map to client responses. */
 enum ErreurBanque:
   case CompteIntrouvable(id: UUID)
   case SoldeInsuffisant(id: UUID, solde: BigDecimal, montant: BigDecimal)
@@ -12,19 +12,19 @@ enum ErreurBanque:
   case VirementMemeCompte(id: UUID)
   case SoldeNonNul(id: UUID, solde: BigDecimal)
 
-/** Contrat partagé entre le service bancaire et l'API HTTP. */
+/** Shared contract for the bank service and the HTTP API. */
 trait BanqueService:
   def creer(titulaire: String): IO[ErreurBanque, Compte]
   def modifier(id: UUID, titulaire: String): IO[ErreurBanque, Compte]
   def supprimer(id: UUID): IO[ErreurBanque, Unit]
 
-  /** Trie les comptes par titulaire, puis par UUID en cas d'égalité. */
+  /** Lists accounts sorted by holder, with UUIDs breaking ties. */
   def lister: UIO[List[Compte]]
   def deposer(id: UUID, montant: BigDecimal): IO[ErreurBanque, Transaction]
   def retirer(id: UUID, montant: BigDecimal): IO[ErreurBanque, Transaction]
   def virer(source: UUID, destination: UUID, montant: BigDecimal): IO[ErreurBanque, Transaction]
 
-  /** Renvoie les opérations réussies dans l'ordre de leur application.
-    * Sous concurrence, leurs dates peuvent apparaître dans un ordre différent.
+  /** Lists successful operations in commit order.
+    * Concurrent operations may have timestamps in a different order.
     */
   def historique: UIO[Vector[Transaction]]
