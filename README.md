@@ -1,10 +1,10 @@
-# Mini-banque Scala
+# Scala Mini Bank
 
-Projet de programmation fonctionnelle à Polytech. L’objectif est de réaliser une API REST de gestion de comptes bancaires en mémoire. Elle permettra de créer, modifier et supprimer des comptes, d’effectuer des dépôts, des retraits et des virements, d’exporter l’historique en CSV et de classer les comptes par solde.
+A functional programming project at Polytech. The goal is to build an in-memory banking REST API for managing accounts, depositing, withdrawing and transferring money, exporting transaction history to CSV, and ranking accounts by balance.
 
 ## Installation
 
-Installer Java 21 et sbt. Depuis un terminal avec accès au dépôt, exécuter les commandes suivantes. Le projet reprend les versions de Scala et de ZIO utilisées dans les exercices du cours.
+Install Java 21 and sbt. The project uses the same Scala and ZIO versions as the course exercises.
 
 ```sh
 git clone https://github.com/SymetTr1x/mini-banque-scala.git
@@ -12,28 +12,28 @@ cd mini-banque-scala
 sbt test
 ```
 
-Le projet utilise l’arborescence standard de sbt. Les sources sont dans `src/main/scala/minibanque`, les tests dans `src/test/scala/minibanque`.
+The Scala sources live in `src/main/scala/minibank` and the tests in `src/test/scala/minibank`.
 
-## Service bancaire
+## Bank service
 
-L’API HTTP peut créer une seule instance du service avec `minibanque.BanqueEnMemoire.creer` au démarrage et la partager entre les routes. Les tests de routes peuvent fournir une implémentation de `minibanque.BanqueService` avec des réponses prédéfinies.
+Create one service instance at startup with `minibank.InMemoryBank.make` and share it across the HTTP routes. Route tests can inject a stub that implements `minibank.BankService`.
 
-- Un compte démarre à zéro. Le titulaire est normalisé en retirant les espaces aux extrémités, puis doit rester non vide. La modification porte sur le titulaire. La suppression exige un solde nul.
-- `lister` trie les comptes par titulaire, puis par UUID en cas d’égalité.
-- Les montants des dépôts, retraits et virements doivent être strictement positifs et exprimables en centimes. Par exemple, `1.230` est accepté et `0.001` donne `MontantInvalide`. Les montants utilisent `BigDecimal` sans plafond métier. Un virement exige deux comptes distincts et un solde suffisant sur le compte source.
-- `deposer`, `retirer` et `virer` renvoient la transaction enregistrée. `historique` renvoie les opérations réussies dans leur ordre d’application, y compris celles des comptes supprimés. La date UTC est capturée lors de la préparation de chaque opération et peut donc suivre un ordre différent sous concurrence. Pour reproduire l’ordre d’application dans un export, conserver l’ordre renvoyé par `historique`.
-- `CompteIntrouvable` peut être renvoyée en HTTP 404. `MontantInvalide`, `TitulaireInvalide` et `VirementMemeCompte` correspondent à HTTP 400. `SoldeInsuffisant` et `SoldeNonNul` correspondent à HTTP 409.
+- An account starts with a zero balance. After trimming whitespace, the holder must be nonempty. Only the holder can be updated. Deletion requires a zero balance.
+- `listAccounts` sorts accounts by holder and uses the UUID to break ties.
+- Deposits, withdrawals and transfers require positive amounts representable in whole cents. For example, `1.230` is accepted and `0.001` returns `InvalidAmount`. Amounts use `BigDecimal` with no business limit. A transfer requires two distinct accounts and sufficient funds in the source account.
+- `deposit`, `withdraw` and `transfer` return the recorded transaction. `history` returns successful operations in commit order, including operations on deleted accounts. Each UTC timestamp is captured during preparation, so timestamps can be out of order under concurrency. Exports should preserve the order returned by `history`.
+- `AccountNotFound` maps to HTTP 404. `InvalidAmount`, `InvalidHolder` and `SameAccountTransfer` map to HTTP 400. `InsufficientFunds` and `NonZeroBalance` map to HTTP 409.
 
-## Concurrence
+## Concurrency
 
-Les comptes et l’historique sont stockés en mémoire dans un même `Ref` ZIO. Un seul `Ref.modify` vérifie le solde courant, applique le débit et le crédit, puis ajoute la transaction. Un refus conserve l’état courant. Un redémarrage réinitialise les données.
+Accounts and history share a single ZIO `Ref`. One `Ref.modify` checks the current balance, debits the source account, credits the destination and appends the transaction. A rejected operation preserves the current state. Restarting clears the in-memory data.
 
-Le test de concurrence lance 1 000 virements d’une unité entre deux comptes, avec 600 unités au départ. Il vérifie 600 succès, 400 refus, la conservation de la somme des soldes et la présence de chaque virement réussi dans l’historique.
+The concurrency test runs 1,000 one-unit transfers from an account that starts with 600. It checks for 600 successes and 400 rejections, verifies that the total balance is preserved and confirms that every successful transfer appears in the history.
 
-## Répartition
+## Project parts
 
-- **A — Service bancaire.** État en mémoire avec ZIO, opérations atomiques et tests de concurrence.
-- **B — API REST.** Routes Tapir, JSON, codes HTTP et point d’entrée. Swagger si le temps le permet.
-- **C — Fonctions pures et documentation.** Export CSV, classement par solde, tests unitaires, build et exemples d’utilisation.
+- **A — Bank service.** In-memory state with ZIO, atomic operations and concurrency tests.
+- **B — REST API.** Tapir routes, JSON, HTTP status codes, the server entry point and Swagger.
+- **C — Pure functions and documentation.** CSV export, account ranking, unit tests, the build and usage examples.
 
-Le démarrage via `sbt run` dépend du point d’entrée de la partie B.
+The HTTP entry point for `sbt run` is provided by part B.

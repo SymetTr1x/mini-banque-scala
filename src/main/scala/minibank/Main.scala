@@ -1,6 +1,6 @@
-package minibanque
+package minibank
 
-import minibanque.api.Api
+import minibank.api.Api
 import zio.*
 import zio.http.Server
 
@@ -8,7 +8,7 @@ import zio.http.Server
 object Main extends ZIOAppDefault:
   def run =
     for
-      bank <- BanqueEnMemoire.creer
+      bank <- InMemoryBank.make
       routes = Api(bank).routes
       port <- System.env("PORT").map(_.flatMap(_.toIntOption).getOrElse(8080))
       _ <- Console.printLine(s"Listening on http://localhost:$port (Swagger UI: http://localhost:$port/docs)")

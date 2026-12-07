@@ -1,7 +1,7 @@
-package minibanque.api
+package minibank.api
 
 import java.util.UUID
-import minibanque.{Compte, Transaction}
+import minibank.{Account, Transaction}
 import sttp.model.StatusCode
 import sttp.tapir.*
 import sttp.tapir.json.zio.jsonBody
@@ -11,7 +11,7 @@ import DomainCodecs.given
 /** Endpoint descriptions only. They drive both the routes and the OpenAPI contract. */
 object Endpoints:
   private val base = endpoint
-  private val accounts = base.in("comptes").tag("Accounts")
+  private val accounts = base.in("accounts").tag("Accounts")
   private val accountId = path[UUID]("id").description("Account identifier")
 
   /** Every status listed here shows up in the OpenAPI contract with the `HttpError` body. */
@@ -28,12 +28,12 @@ object Endpoints:
       .summary("Create an account with a zero balance")
       .in(jsonBody[CreateAccount])
       .errorOut(errors(StatusCode.BadRequest))
-      .out(statusCode(StatusCode.Created).and(jsonBody[Compte]))
+      .out(statusCode(StatusCode.Created).and(jsonBody[Account]))
 
   val listAccounts =
     accounts.get
       .summary("List all accounts")
-      .out(jsonBody[List[Compte]])
+      .out(jsonBody[List[Account]])
 
   val updateAccount =
     accounts.put
@@ -41,7 +41,7 @@ object Endpoints:
       .in(accountId)
       .in(jsonBody[UpdateAccount])
       .errorOut(errors(StatusCode.BadRequest, StatusCode.NotFound))
-      .out(jsonBody[Compte])
+      .out(jsonBody[Account])
 
   val deleteAccount =
     accounts.delete
@@ -53,7 +53,7 @@ object Endpoints:
   val deposit =
     accounts.post
       .summary("Deposit money into an account")
-      .in(accountId / "depot")
+      .in(accountId / "deposit")
       .in(jsonBody[AmountRequest])
       .errorOut(errors(StatusCode.BadRequest, StatusCode.NotFound))
       .out(statusCode(StatusCode.Created).and(jsonBody[Transaction]))
@@ -61,7 +61,7 @@ object Endpoints:
   val withdraw =
     accounts.post
       .summary("Withdraw money from an account")
-      .in(accountId / "retrait")
+      .in(accountId / "withdrawal")
       .in(jsonBody[AmountRequest])
       .errorOut(errors(StatusCode.BadRequest, StatusCode.NotFound, StatusCode.Conflict))
       .out(statusCode(StatusCode.Created).and(jsonBody[Transaction]))
@@ -69,7 +69,7 @@ object Endpoints:
   val transfer =
     base.post
       .tag("Operations")
-      .in("virements")
+      .in("transfers")
       .summary("Atomically transfer money between two accounts")
       .in(jsonBody[TransferRequest])
       .errorOut(errors(StatusCode.BadRequest, StatusCode.NotFound, StatusCode.Conflict))
