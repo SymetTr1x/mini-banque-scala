@@ -1,6 +1,6 @@
 package minibank.api
 
-import minibank.BankService
+import minibank.{BankService, Reports}
 import sttp.tapir.docs.openapi.OpenAPIDocsOptions
 import sttp.tapir.json.zio.jsonBody
 import sttp.tapir.server.interceptor.decodefailure.DefaultDecodeFailureHandler
@@ -20,8 +20,9 @@ final class Api(service: BankService):
     Endpoints.deposit.zServerLogic((id, r) => service.deposit(id, r.amount).mapError(HttpErrors.fromDomain)),
     Endpoints.withdraw.zServerLogic((id, r) => service.withdraw(id, r.amount).mapError(HttpErrors.fromDomain)),
     Endpoints.transfer.zServerLogic(r => service.transfer(r.sourceAccountId, r.destinationAccountId, r.amount).mapError(HttpErrors.fromDomain)),
-    Endpoints.history.zServerLogic(_ => service.history)
-    // TODO once part C is merged: GET /transactions/export (CSV of the history) and GET /accounts/top?n= (top N accounts by balance)
+    Endpoints.history.zServerLogic(_ => service.history),
+    Endpoints.exportHistory.zServerLogic(_ => service.history.map(Reports.exportCsv)),
+    Endpoints.topAccounts.zServerLogic(n => service.listAccounts.map(Reports.topAccounts(_, n)))
   )
 
   /** The endpoints plus Swagger UI, ready to be served. */

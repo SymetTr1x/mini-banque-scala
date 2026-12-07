@@ -133,6 +133,30 @@ object ApiSpec extends ZIOSpecDefault:
         assertTrue(status == Status.Ok, body.contains("Deposit"))
       }
     },
+    test("GET /transactions/export returns the history as a CSV file") {
+      for
+        request <- ZIO.fromEither(URL.decode("/transactions/export"))
+        response <- ZIO.scoped(routes.runZIO(Request.get(request)))
+        body <- response.body.asString
+      yield assertTrue(
+        response.status == Status.Ok,
+        response.header(Header.ContentType).exists(_.mediaType == MediaType.text.csv),
+        response.rawHeader("Content-Disposition").exists(_.contains("transactions.csv")),
+        body == Reports.exportCsv(Vector(Transaction(new UUID(1, 1), TransactionType.Deposit, BigDecimal(10), None, Some(existing), date)))
+      )
+    },
+    test("GET /accounts/top returns the richest accounts, and 400 when n is not positive") {
+      for
+        ok <- call(Method.GET, "/accounts/top?n=1")
+        byDefault <- call(Method.GET, "/accounts/top")
+        invalid <- call(Method.GET, "/accounts/top?n=0")
+      yield assertTrue(
+        ok._1 == Status.Ok,
+        ok._2.contains("Ada"),
+        byDefault._1 == Status.Ok,
+        invalid._1 == Status.BadRequest
+      )
+    },
     test("the OpenAPI contract declares the error statuses as JSON HttpError") {
       call(Method.GET, "/docs/docs.yaml").map { case (status, yaml) =>
         assertTrue(
@@ -140,7 +164,7 @@ object ApiSpec extends ZIOSpecDefault:
           yaml.contains("'404':"),
           yaml.contains("'409':"),
           !yaml.contains("text/plain"),
-          !yaml.contains("default:")
+          !yaml.contains("default:\n")
         )
       }
     }

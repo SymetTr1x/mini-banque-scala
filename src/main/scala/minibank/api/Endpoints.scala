@@ -2,7 +2,7 @@ package minibank.api
 
 import java.util.UUID
 import minibank.{Account, Transaction}
-import sttp.model.StatusCode
+import sttp.model.{HeaderNames, MediaType, StatusCode}
 import sttp.tapir.*
 import sttp.tapir.json.zio.jsonBody
 
@@ -81,3 +81,23 @@ object Endpoints:
       .in("transactions")
       .summary("Successful operations, in the order they were applied")
       .out(jsonBody[Vector[Transaction]])
+
+  val exportHistory =
+    base.get
+      .tag("Operations")
+      .in("transactions" / "export")
+      .summary("Export the history as CSV, one successful operation per line")
+      .out(stringBodyUtf8AnyFormat(Codec.string.format(Csv)))
+      .out(header(HeaderNames.ContentDisposition, "attachment; filename=\"transactions.csv\""))
+
+  val topAccounts =
+    accounts.get
+      .summary("The n accounts with the highest balance, highest first")
+      .in("top")
+      .in(query[Int]("n").default(10).validate(Validator.min(1)).description("Number of accounts, at least 1"))
+      .errorOut(errors(StatusCode.BadRequest))
+      .out(jsonBody[List[Account]])
+
+  /** Tapir has no built-in CSV format. This one sets the response and OpenAPI content type to text/csv. */
+  private object Csv extends CodecFormat:
+    val mediaType: MediaType = MediaType.TextCsv.charset("UTF-8")
