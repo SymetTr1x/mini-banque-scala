@@ -16,6 +16,5 @@ lazy val root = project
       "dev.zio" %% "zio-test-sbt" % zioVersion % Test
     ),
     testFrameworks += new TestFramework("zio.test.sbt.ZTestFramework"),
-    // Lance le serveur dans une JVM séparée : Ctrl+C l'arrête sans fermer sbt.
     run / fork := true
   )

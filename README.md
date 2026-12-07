@@ -18,7 +18,7 @@ sbt test
 sbt run
 ```
 
-Le serveur écoute sur `http://localhost:8080`. La variable d’environnement `PORT` permet d’en changer, par exemple `PORT=9000 sbt run`. L’interface Swagger est disponible sur <http://localhost:8080/docs> et le contrat OpenAPI sur <http://localhost:8080/docs/docs.yaml>.
+Le serveur écoute sur `http://localhost:8080`. La variable d’environnement `PORT` permet d’en changer, par exemple `PORT=9000 sbt run` (en PowerShell : `$env:PORT=9000; sbt run`). L’interface Swagger est disponible sur <http://localhost:8080/docs> et le contrat OpenAPI sur <http://localhost:8080/docs/docs.yaml>.
 
 Les données sont en mémoire : un redémarrage les réinitialise.
 
@@ -45,7 +45,7 @@ Les erreurs métier sont renvoyées en JSON, par exemple `{"error":"insufficient
 
 ## Exemples avec curl
 
-Avec le serveur lancé et `jq` installé :
+Avec le serveur lancé et `jq` installé, dans un shell Bash (Git Bash sous Windows) :
 
 ```sh
 # Créer deux comptes et garder leurs identifiants
@@ -136,3 +136,5 @@ src/main/scala/minibank/
 - **A : service bancaire.** État en mémoire avec ZIO, opérations atomiques et tests de concurrence.
 - **B : API REST.** Routes Tapir, JSON, codes HTTP, point d’entrée et Swagger.
 - **C : fonctions pures et documentation.** Export CSV, classement par solde, tests unitaires, build et README.
+
+Les noms et adresses des contributeurs sont dans [CONTRIBUTORS.md](CONTRIBUTORS.md).
