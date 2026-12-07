@@ -6,129 +6,133 @@ import zio.{Clock, IO, Random, Ref, UIO, ZIO}
 import ErreurBanque.*
 
 object BanqueEnMemoire:
-  private final case class Etat(compteParId: Map[UUID, Compte], historique: Vector[Transaction]):
-    def compte(id: UUID): Either[ErreurBanque, Compte] =
-      compteParId.get(id).toRight(CompteIntrouvable(id))
+  private final case class State(accountsById: Map[UUID, Compte], history: Vector[Transaction]):
+    def account(id: UUID): Either[ErreurBanque, Compte] =
+      accountsById.get(id).toRight(CompteIntrouvable(id))
 
-    def avecCompte(compte: Compte): Etat =
-      copy(compteParId = compteParId.updated(compte.id, compte))
+    def withAccount(account: Compte): State =
+      copy(accountsById = accountsById.updated(account.id, account))
 
-    def avecTransaction(transaction: Transaction): Etat =
-      copy(historique = historique :+ transaction)
+    def appendTransaction(transaction: Transaction): State =
+      copy(history = history :+ transaction)
 
-  /** Chaque instance démarre avec un état vide et indépendant. */
+  /** Creates an independent service with no accounts or transactions. */
   def creer: UIO[BanqueService] =
-    Ref.make(Etat(Map.empty, Vector.empty)).map(ref => new BanqueEnMemoire(ref))
+    Ref.make(State(Map.empty, Vector.empty)).map(ref => new BanqueEnMemoire(ref))
 
-final class BanqueEnMemoire private (ref: Ref[BanqueEnMemoire.Etat]) extends BanqueService:
-  import BanqueEnMemoire.Etat
+final class BanqueEnMemoire private (ref: Ref[BanqueEnMemoire.State]) extends BanqueService:
+  import BanqueEnMemoire.State
 
   override def creer(titulaire: String): IO[ErreurBanque, Compte] =
-    ZIO.fromEither(validerTitulaire(titulaire)).flatMap(ajouterCompte)
-
-  private def ajouterCompte(titulaire: String): UIO[Compte] =
     for
+      holder <- ZIO.fromEither(validateHolder(titulaire))
+      account <- insertAccount(holder)
+    yield account
+
+  private def insertAccount(holder: String): UIO[Compte] =
+    val attempt = for
       id <- Random.nextUUID
-      compte = Compte(id, titulaire, BigDecimal(0))
-      ajoute <- ref.modify { etat =>
-        // Une collision d'UUID déclenche un nouvel essai et préserve le compte existant.
-        if etat.compteParId.contains(id) then (false, etat)
-        else (true, etat.avecCompte(compte))
+      account = Compte(id, holder, BigDecimal(0))
+      inserted <- ref.modify { state =>
+        if state.accountsById.contains(id) then (false, state)
+        else (true, state.withAccount(account))
       }
-      resultat <- if ajoute then ZIO.succeed(compte) else ajouterCompte(titulaire)
-    yield resultat
+    yield (inserted, account)
+
+    // Retry only on an ID collision, preserving the existing account.
+    attempt.repeatUntil { case (inserted, _) => inserted }.map { case (_, account) => account }
 
   override def modifier(id: UUID, titulaire: String): IO[ErreurBanque, Compte] =
-    actualiser { etat =>
+    update { state =>
       for
-        compte <- etat.compte(id)
-        nom <- validerTitulaire(titulaire)
+        account <- state.account(id)
+        holder <- validateHolder(titulaire)
       yield
-        val modifie = compte.copy(titulaire = nom)
-        (modifie, etat.avecCompte(modifie))
+        val updated = account.copy(titulaire = holder)
+        (updated, state.withAccount(updated))
     }
 
   override def supprimer(id: UUID): IO[ErreurBanque, Unit] =
-    actualiser { etat =>
-      etat.compte(id).flatMap { compte =>
-        if compte.solde == BigDecimal(0) then Right(((), etat.copy(compteParId = etat.compteParId - id)))
-        else Left(SoldeNonNul(id, compte.solde))
+    update { state =>
+      state.account(id).flatMap { account =>
+        if account.solde == BigDecimal(0) then Right(((), state.copy(accountsById = state.accountsById - id)))
+        else Left(SoldeNonNul(id, account.solde))
       }
     }
 
   override def lister: UIO[List[Compte]] =
-    ref.get.map(_.compteParId.values.toList.sortBy(compte => (compte.titulaire, compte.id.toString)))
+    ref.get.map(_.accountsById.values.toList.sortBy(account => (account.titulaire, account.id.toString)))
 
   override def historique: UIO[Vector[Transaction]] =
-    ref.get.map(_.historique)
+    ref.get.map(_.history)
 
   override def deposer(id: UUID, montant: BigDecimal): IO[ErreurBanque, Transaction] =
     for
-      transaction <- preparerTransaction(TypeTransaction.Depot, montant, None, Some(id))
-      resultat <- actualiser { etat =>
-        etat.compte(id).map { compte =>
-          val credite = crediter(compte, montant)
-          (transaction, etat.avecCompte(credite).avecTransaction(transaction))
+      transaction <- prepareTransaction(TypeTransaction.Depot, montant, None, Some(id))
+      result <- update { state =>
+        state.account(id).map { account =>
+          val credited = credit(account, montant)
+          (transaction, state.withAccount(credited).appendTransaction(transaction))
         }
       }
-    yield resultat
+    yield result
 
   override def retirer(id: UUID, montant: BigDecimal): IO[ErreurBanque, Transaction] =
     for
-      transaction <- preparerTransaction(TypeTransaction.Retrait, montant, Some(id), None)
-      resultat <- actualiser { etat =>
+      transaction <- prepareTransaction(TypeTransaction.Retrait, montant, Some(id), None)
+      result <- update { state =>
         for
-          compte <- etat.compte(id)
-          debite <- debiter(compte, montant)
-        yield (transaction, etat.avecCompte(debite).avecTransaction(transaction))
+          account <- state.account(id)
+          debited <- debit(account, montant)
+        yield (transaction, state.withAccount(debited).appendTransaction(transaction))
       }
-    yield resultat
+    yield result
 
   override def virer(source: UUID, destination: UUID, montant: BigDecimal): IO[ErreurBanque, Transaction] =
     for
       _ <- ZIO.fail(VirementMemeCompte(source)).when(source == destination)
-      transaction <- preparerTransaction(TypeTransaction.Virement, montant, Some(source), Some(destination))
-      resultat <- actualiser { etat =>
+      transaction <- prepareTransaction(TypeTransaction.Virement, montant, Some(source), Some(destination))
+      result <- update { state =>
         for
-          compteSource <- etat.compte(source)
-          compteDestination <- etat.compte(destination)
-          debite <- debiter(compteSource, montant)
+          sourceAccount <- state.account(source)
+          destinationAccount <- state.account(destination)
+          debited <- debit(sourceAccount, montant)
         yield
-          val credite = crediter(compteDestination, montant)
-          val nouvelEtat = etat.avecCompte(debite).avecCompte(credite).avecTransaction(transaction)
-          (transaction, nouvelEtat)
+          val credited = credit(destinationAccount, montant)
+          val nextState = state.withAccount(debited).withAccount(credited).appendTransaction(transaction)
+          (transaction, nextState)
       }
-    yield resultat
+    yield result
 
-  private def validerTitulaire(titulaire: String): Either[ErreurBanque, String] =
-    val nom = titulaire.strip()
-    Either.cond(nom.nonEmpty, nom, TitulaireInvalide)
+  private def validateHolder(holder: String): Either[ErreurBanque, String] =
+    val trimmed = holder.strip()
+    Either.cond(trimmed.nonEmpty, trimmed, TitulaireInvalide)
 
-  // Les opérations java.math.BigDecimal sans MathContext conservent tous les chiffres.
-  private def crediter(compte: Compte, montant: BigDecimal): Compte =
-    compte.copy(solde = BigDecimal(compte.solde.bigDecimal.add(montant.bigDecimal)))
+  // Use exact decimal arithmetic without rounding, even for large balances.
+  private def credit(account: Compte, amount: BigDecimal): Compte =
+    account.copy(solde = BigDecimal(account.solde.bigDecimal.add(amount.bigDecimal)))
 
-  private def debiter(compte: Compte, montant: BigDecimal): Either[ErreurBanque, Compte] =
-    if compte.solde < montant then Left(SoldeInsuffisant(compte.id, compte.solde, montant))
-    else Right(compte.copy(solde = BigDecimal(compte.solde.bigDecimal.subtract(montant.bigDecimal))))
+  private def debit(account: Compte, amount: BigDecimal): Either[ErreurBanque, Compte] =
+    if account.solde < amount then Left(SoldeInsuffisant(account.id, account.solde, amount))
+    else Right(account.copy(solde = BigDecimal(account.solde.bigDecimal.subtract(amount.bigDecimal))))
 
-  private def preparerTransaction(
-      typeTransaction: TypeTransaction,
-      montant: BigDecimal,
+  private def prepareTransaction(
+      transactionType: TypeTransaction,
+      amount: BigDecimal,
       source: Option[UUID],
       destination: Option[UUID]
   ): IO[ErreurBanque, Transaction] =
     for
-      _ <- ZIO.fail(MontantInvalide(montant)).when(montant <= 0 || montant.bigDecimal.stripTrailingZeros().scale() > 2)
+      _ <- ZIO.fail(MontantInvalide(amount)).when(amount <= 0 || amount.bigDecimal.stripTrailingZeros().scale() > 2)
       id <- Random.nextUUID
-      // L'horodatage précède la mise à jour. Sous concurrence, seul l'ordre d'insertion fait foi.
-      date <- Clock.instant
-    yield Transaction(id, typeTransaction, montant, source, destination, date)
+      // Capture the timestamp before the update. Timestamps can be out of order under concurrency.
+      timestamp <- Clock.instant
+    yield Transaction(id, transactionType, amount, source, destination, timestamp)
 
-  // Ref.modify applique une transition pure. En cas d'échec, il conserve l'état courant.
-  private def actualiser[A](transition: Etat => Either[ErreurBanque, (A, Etat)]): IO[ErreurBanque, A] =
-    ref.modify { etat =>
-      transition(etat) match
-        case Right((resultat, nouvelEtat)) => (Right(resultat), nouvelEtat)
-        case Left(erreur) => (Left(erreur), etat)
+  // Apply the transition atomically and preserve the current state on failure.
+  private def update[A](transition: State => Either[ErreurBanque, (A, State)]): IO[ErreurBanque, A] =
+    ref.modify { state =>
+      transition(state) match
+        case Right((result, nextState)) => (Right(result), nextState)
+        case Left(error) => (Left(error), state)
     }.absolve
