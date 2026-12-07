@@ -19,8 +19,9 @@ Le projet utilise l’arborescence standard de sbt. Les sources sont dans `src/m
 L’API HTTP peut créer une seule instance du service avec `minibanque.BanqueEnMemoire.creer` au démarrage et la partager entre les routes. Les tests de routes peuvent fournir une implémentation de `minibanque.BanqueService` avec des réponses prédéfinies.
 
 - Un compte démarre à zéro. Le titulaire est normalisé en retirant les espaces aux extrémités, puis doit rester non vide. La modification porte sur le titulaire. La suppression exige un solde nul.
-- Les montants des dépôts, retraits et virements doivent être strictement positifs. Un virement exige deux comptes distincts et un solde suffisant sur le compte source. Les montants utilisent `BigDecimal`.
-- `deposer`, `retirer` et `virer` renvoient la transaction enregistrée. `historique` renvoie les opérations réussies dans leur ordre d’application, y compris celles des comptes supprimés. La date UTC est capturée à la préparation de chaque opération.
+- `lister` trie les comptes par titulaire, puis par UUID en cas d’égalité.
+- Les montants des dépôts, retraits et virements doivent être strictement positifs et exprimables en centimes. Par exemple, `1.230` est accepté et `0.001` donne `MontantInvalide`. Les montants utilisent `BigDecimal` sans plafond métier. Un virement exige deux comptes distincts et un solde suffisant sur le compte source.
+- `deposer`, `retirer` et `virer` renvoient la transaction enregistrée. `historique` renvoie les opérations réussies dans leur ordre d’application, y compris celles des comptes supprimés. La date UTC est capturée lors de la préparation de chaque opération et peut donc suivre un ordre différent sous concurrence. Pour reproduire l’ordre d’application dans un export, conserver l’ordre renvoyé par `historique`.
 - `CompteIntrouvable` peut être renvoyée en HTTP 404. `MontantInvalide`, `TitulaireInvalide` et `VirementMemeCompte` correspondent à HTTP 400. `SoldeInsuffisant` et `SoldeNonNul` correspondent à HTTP 409.
 
 ## Concurrence
