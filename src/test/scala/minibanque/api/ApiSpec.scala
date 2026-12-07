@@ -4,10 +4,12 @@ import java.time.Instant
 import java.util.UUID
 import minibanque.*
 import minibanque.ErreurBanque.*
-import sttp.tapir.server.ziohttp.ZioHttpInterpreter
 import zio.*
 import zio.http.*
+import zio.json.*
 import zio.test.*
+
+import DomainCodecs.given
 
 object ApiSpec extends ZIOSpecDefault:
   private val existing = new UUID(0, 1)
@@ -31,7 +33,7 @@ object ApiSpec extends ZIOSpecDefault:
       else ZIO.fail(CompteIntrouvable(id))
     def lister = ZIO.succeed(List(compte))
     def deposer(id: UUID, montant: BigDecimal) =
-      if montant <= 0 then ZIO.fail(MontantInvalide(montant))
+      if montant <= 0 || montant.scale > 2 then ZIO.fail(MontantInvalide(montant))
       else if id != existing then ZIO.fail(CompteIntrouvable(id))
       else ZIO.succeed(transaction(TypeTransaction.Depot, montant, None, Some(id)))
     def retirer(id: UUID, montant: BigDecimal) =
@@ -42,7 +44,7 @@ object ApiSpec extends ZIOSpecDefault:
       else ZIO.succeed(transaction(TypeTransaction.Virement, montant, Some(source), Some(destination)))
     def historique = ZIO.succeed(Vector(transaction(TypeTransaction.Depot, BigDecimal(10), None, Some(existing))))
 
-  private val routes = ZioHttpInterpreter().toHttp(Api(Stub).endpoints)
+  private val routes = Api(Stub).routes
 
   private def call(methode: Method, chemin: String, corps: Option[String] = None): ZIO[Any, Throwable, (Status, String)] =
     val base = Request(method = methode, url = URL.decode(chemin).toOption.get)
@@ -65,8 +67,8 @@ object ApiSpec extends ZIOSpecDefault:
       }
     },
     test("POST /comptes with invalid JSON returns 400") {
-      call(Method.POST, "/comptes", Some("""{"nom":"x"}""")).map { case (status, _) =>
-        assertTrue(status == Status.BadRequest)
+      call(Method.POST, "/comptes", Some("""{"nom":"x"}""")).map { case (status, body) =>
+        assertTrue(status == Status.BadRequest, body.fromJson[HttpError].map(_.error) == Right("invalid_request"))
       }
     },
     test("GET /comptes lists accounts (200)") {
@@ -103,6 +105,11 @@ object ApiSpec extends ZIOSpecDefault:
         missing._1 == Status.NotFound
       )
     },
+    test("an amount with a fraction of a cent returns 400 and states the rule") {
+      call(Method.POST, s"/comptes/$existing/depot", Some("""{"montant":0.001}""")).map { case (status, body) =>
+        assertTrue(status == Status.BadRequest, body.contains("invalid_amount"), body.contains("at most 2 decimal places"))
+      }
+    },
     test("POST /comptes/{id}/retrait returns 409 when the balance is insufficient") {
       for
         ok <- call(Method.POST, s"/comptes/$existing/retrait", Some("""{"montant":50}"""))
@@ -113,11 +120,28 @@ object ApiSpec extends ZIOSpecDefault:
       for
         ok <- call(Method.POST, "/virements", Some(s"""{"source":"$existing","destination":"$other","montant":5}"""))
         ko <- call(Method.POST, "/virements", Some(s"""{"source":"$existing","destination":"$existing","montant":5}"""))
-      yield assertTrue(ok._1 == Status.Created, ok._2.contains("Virement"), ko._1 == Status.BadRequest)
+        sent = ok._2.fromJson[Transaction].map(t => (t.compteSource, t.compteDest, t.montant))
+      yield assertTrue(
+        ok._1 == Status.Created,
+        sent == Right((Some(existing), Some(other), BigDecimal(5))),
+        ko._1 == Status.BadRequest,
+        ko._2.fromJson[HttpError].map(_.error) == Right("same_account_transfer")
+      )
     },
     test("GET /transactions returns the history") {
       call(Method.GET, "/transactions").map { case (status, corps) =>
         assertTrue(status == Status.Ok, corps.contains("Depot"))
+      }
+    },
+    test("the OpenAPI contract declares the error statuses as JSON HttpError") {
+      call(Method.GET, "/docs/docs.yaml").map { case (status, yaml) =>
+        assertTrue(
+          status == Status.Ok,
+          yaml.contains("'404':"),
+          yaml.contains("'409':"),
+          !yaml.contains("text/plain"),
+          !yaml.contains("default:")
+        )
       }
     }
   )
