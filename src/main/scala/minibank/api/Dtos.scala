@@ -14,7 +14,7 @@ final case class UpdateAccount(holder: String) derives Schema
 object UpdateAccount:
   given JsonCodec[UpdateAccount] = DeriveJsonCodec.gen
 
-private final val AmountRule = "Strictly positive, with at most 2 decimal places"
+private final val AmountRule = "Strictly positive and representable in whole cents"
 
 final case class AmountRequest(
     @description(AmountRule) @encodedExample(10.25) amount: BigDecimal

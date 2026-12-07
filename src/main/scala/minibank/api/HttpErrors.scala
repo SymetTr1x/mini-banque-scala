@@ -10,7 +10,7 @@ object HttpErrors:
     case AccountNotFound(id) =>
       (StatusCode.NotFound, HttpError("account_not_found", s"No account with id $id"))
     case InvalidAmount(amount) =>
-      (StatusCode.BadRequest, HttpError("invalid_amount", s"Amount must be strictly positive, with at most 2 decimal places (got $amount)"))
+      (StatusCode.BadRequest, HttpError("invalid_amount", s"Amount must be strictly positive and representable in whole cents (got $amount)"))
     case InvalidHolder =>
       (StatusCode.BadRequest, HttpError("invalid_holder", "Account holder must not be blank"))
     case SameAccountTransfer(id) =>
