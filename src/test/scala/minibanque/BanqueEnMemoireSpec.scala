@@ -42,6 +42,17 @@ object BanqueEnMemoireSpec extends ZIOSpecDefault:
         comptes == List(compte)
       )
     },
+    test("liste les comptes dans l'ordre des titulaires, puis des UUID") {
+      for
+        banque <- BanqueEnMemoire.creer
+        grace <- banque.creer("Grace")
+        premiereAda <- banque.creer("Ada")
+        secondeAda <- banque.creer("Ada")
+        comptes <- banque.lister
+      yield
+        val adas = List(premiereAda, secondeAda).sortBy(_.id.toString)
+        assertTrue(comptes == adas :+ grace)
+    },
     test("enregistre les dépôts, les retraits et les virements dans l'ordre d'application") {
       for
         banque <- BanqueEnMemoire.creer
@@ -98,6 +109,28 @@ object BanqueEnMemoireSpec extends ZIOSpecDefault:
         sourceInconnue == Left(CompteIntrouvable(inconnu)),
         suppression == Left(SoldeNonNul(source.id, montant)),
         comptes.toSet == Set(source.copy(solde = montant), destination),
+        historique == Vector(depot)
+      )
+    },
+    test("refuse les fractions de centime et accepte les zéros décimaux supplémentaires") {
+      val fraction = BigDecimal("0.001")
+      val montantExact = BigDecimal("1.230")
+
+      for
+        banque <- BanqueEnMemoire.creer
+        source <- banque.creer("Ada")
+        destination <- banque.creer("Grace")
+        depot <- banque.deposer(source.id, montantExact)
+        depotInvalide <- banque.deposer(source.id, fraction).either
+        retraitInvalide <- banque.retirer(source.id, fraction).either
+        virementInvalide <- banque.virer(source.id, destination.id, fraction).either
+        comptes <- banque.lister
+        historique <- banque.historique
+      yield assertTrue(
+        depotInvalide == Left(MontantInvalide(fraction)),
+        retraitInvalide == depotInvalide,
+        virementInvalide == depotInvalide,
+        comptes == List(source.copy(solde = montantExact), destination),
         historique == Vector(depot)
       )
     },

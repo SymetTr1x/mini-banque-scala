@@ -29,7 +29,7 @@ Les données sont en mémoire : un redémarrage les réinitialise.
 | `POST` | `/comptes` | Crée un compte avec un solde nul | 201 | 400 |
 | `GET` | `/comptes` | Liste les comptes | 200 | |
 | `PUT` | `/comptes/{id}` | Change le titulaire | 200 | 400, 404 |
-| `DELETE` | `/comptes/{id}` | Supprime un compte dont le solde est nul | 204 | 404, 409 |
+| `DELETE` | `/comptes/{id}` | Supprime un compte dont le solde est nul | 204 | 400, 404, 409 |
 | `GET` | `/comptes/top?n=10` | Les `n` comptes au plus grand solde (`n` ≥ 1, 10 par défaut) | 200 | 400 |
 | `POST` | `/comptes/{id}/depot` | Dépose un montant | 201 | 400, 404 |
 | `POST` | `/comptes/{id}/retrait` | Retire un montant | 201 | 400, 404, 409 |
@@ -37,10 +37,10 @@ Les données sont en mémoire : un redémarrage les réinitialise.
 | `GET` | `/transactions` | Historique des opérations réussies, en JSON | 200 | |
 | `GET` | `/transactions/export` | Le même historique en CSV | 200 | |
 
-Les erreurs métier sont renvoyées en JSON, par exemple `{"error":"insufficient_balance","message":"..."}`.
+Les erreurs métier sont renvoyées en JSON, par exemple `{"error":"insufficient_balance","message":"..."}`. Une requête mal formée renvoie le code `invalid_request`.
 
 - **404** : le compte n’existe pas.
-- **400** : la requête ne peut jamais réussir (montant négatif ou nul, titulaire vide, virement vers le même compte, JSON ou UUID invalide).
+- **400** : la requête ne peut jamais réussir (montant négatif, nul ou avec une fraction de centime, titulaire vide, virement vers le même compte, JSON ou UUID invalide).
 - **409** : la requête est valide mais l’état actuel l’empêche (solde insuffisant, suppression d’un compte non vide).
 
 ## Exemples avec curl
@@ -90,8 +90,9 @@ ca0871a6-b8fd-4654-9588-34d959ffddf0,Depot,100,,06136961-7d51-4085-ae92-30913392
 ## Règles métier
 
 - Un compte démarre à zéro. Le titulaire est débarrassé des espaces aux extrémités et ne doit pas être vide. La suppression exige un solde nul.
-- Les montants sont des `BigDecimal` strictement positifs. Un virement exige deux comptes distincts et un solde suffisant sur le compte source.
-- L’historique contient les opérations réussies dans leur ordre d’application, y compris celles des comptes supprimés. Les dates sont en UTC.
+- Les montants sont des `BigDecimal` strictement positifs et exprimables en centimes (`1.230` est accepté, `0.001` est refusé), sans plafond métier. Un virement exige deux comptes distincts et un solde suffisant sur le compte source.
+- L’historique contient les opérations réussies dans leur ordre d’application, y compris celles des comptes supprimés. Les dates sont en UTC. Elles sont prises à la préparation de chaque opération : sous concurrence, seul l’ordre de l’historique fait foi.
+- La liste des comptes est triée par titulaire, puis par UUID.
 - Le classement trie par solde décroissant. À solde égal, il départage par titulaire puis par identifiant, pour que le résultat ne dépende pas de l’ordre interne des comptes.
 
 ## Concurrence
