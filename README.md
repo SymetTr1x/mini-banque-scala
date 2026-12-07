@@ -26,14 +26,14 @@ Les données sont en mémoire : un redémarrage les réinitialise.
 
 | Méthode | Chemin | Rôle | Succès | Erreurs |
 |---|---|---|---|---|
-| `POST` | `/comptes` | Crée un compte avec un solde nul | 201 | 400 |
-| `GET` | `/comptes` | Liste les comptes | 200 | |
-| `PUT` | `/comptes/{id}` | Change le titulaire | 200 | 400, 404 |
-| `DELETE` | `/comptes/{id}` | Supprime un compte dont le solde est nul | 204 | 400, 404, 409 |
-| `GET` | `/comptes/top?n=10` | Les `n` comptes au plus grand solde (`n` ≥ 1, 10 par défaut) | 200 | 400 |
-| `POST` | `/comptes/{id}/depot` | Dépose un montant | 201 | 400, 404 |
-| `POST` | `/comptes/{id}/retrait` | Retire un montant | 201 | 400, 404, 409 |
-| `POST` | `/virements` | Vire un montant d’un compte à un autre, de façon atomique | 201 | 400, 404, 409 |
+| `POST` | `/accounts` | Crée un compte avec un solde nul | 201 | 400 |
+| `GET` | `/accounts` | Liste les comptes | 200 | |
+| `PUT` | `/accounts/{id}` | Change le titulaire | 200 | 400, 404 |
+| `DELETE` | `/accounts/{id}` | Supprime un compte dont le solde est nul | 204 | 400, 404, 409 |
+| `GET` | `/accounts/top?n=10` | Les `n` comptes au plus grand solde (`n` ≥ 1, 10 par défaut) | 200 | 400 |
+| `POST` | `/accounts/{id}/deposit` | Dépose un montant | 201 | 400, 404 |
+| `POST` | `/accounts/{id}/withdrawal` | Retire un montant | 201 | 400, 404, 409 |
+| `POST` | `/transfers` | Vire un montant d’un compte à un autre, de façon atomique | 201 | 400, 404, 409 |
 | `GET` | `/transactions` | Historique des opérations réussies, en JSON | 200 | |
 | `GET` | `/transactions/export` | Le même historique en CSV | 200 | |
 
@@ -49,31 +49,31 @@ Avec le serveur lancé et `jq` installé :
 
 ```sh
 # Créer deux comptes et garder leurs identifiants
-ADA=$(curl -s -X POST localhost:8080/comptes -H 'Content-Type: application/json' -d '{"titulaire":"Ada"}' | jq -r .id)
-GRACE=$(curl -s -X POST localhost:8080/comptes -H 'Content-Type: application/json' -d '{"titulaire":"Grace"}' | jq -r .id)
+ADA=$(curl -s -X POST localhost:8080/accounts -H 'Content-Type: application/json' -d '{"holder":"Ada"}' | jq -r .id)
+GRACE=$(curl -s -X POST localhost:8080/accounts -H 'Content-Type: application/json' -d '{"holder":"Grace"}' | jq -r .id)
 
 # Déposer, retirer, virer
-curl -X POST localhost:8080/comptes/$ADA/depot -H 'Content-Type: application/json' -d '{"montant":100}'
-curl -X POST localhost:8080/comptes/$ADA/retrait -H 'Content-Type: application/json' -d '{"montant":20.5}'
-curl -X POST localhost:8080/virements -H 'Content-Type: application/json' \
-  -d "{\"source\":\"$ADA\",\"destination\":\"$GRACE\",\"montant\":30}"
+curl -X POST localhost:8080/accounts/$ADA/deposit -H 'Content-Type: application/json' -d '{"amount":100}'
+curl -X POST localhost:8080/accounts/$ADA/withdrawal -H 'Content-Type: application/json' -d '{"amount":20.5}'
+curl -X POST localhost:8080/transfers -H 'Content-Type: application/json' \
+  -d "{\"sourceAccountId\":\"$ADA\",\"destinationAccountId\":\"$GRACE\",\"amount\":30}"
 
 # Un virement trop élevé est refusé (409) et ne modifie aucun compte
-curl -i -X POST localhost:8080/virements -H 'Content-Type: application/json' \
-  -d "{\"source\":\"$ADA\",\"destination\":\"$GRACE\",\"montant\":1000}"
+curl -i -X POST localhost:8080/transfers -H 'Content-Type: application/json' \
+  -d "{\"sourceAccountId\":\"$ADA\",\"destinationAccountId\":\"$GRACE\",\"amount\":1000}"
 
 # Consulter
-curl localhost:8080/comptes
-curl 'localhost:8080/comptes/top?n=1'
+curl localhost:8080/accounts
+curl 'localhost:8080/accounts/top?n=1'
 curl localhost:8080/transactions
 
 # Exporter l'historique dans un fichier
 curl -o transactions.csv localhost:8080/transactions/export
 
 # Renommer, puis supprimer un compte (il doit être vide : sinon 409)
-curl -X PUT localhost:8080/comptes/$GRACE -H 'Content-Type: application/json' -d '{"titulaire":"Grace Hopper"}'
-curl -X POST localhost:8080/comptes/$GRACE/retrait -H 'Content-Type: application/json' -d '{"montant":30}'
-curl -i -X DELETE localhost:8080/comptes/$GRACE
+curl -X PUT localhost:8080/accounts/$GRACE -H 'Content-Type: application/json' -d '{"holder":"Grace Hopper"}'
+curl -X POST localhost:8080/accounts/$GRACE/withdrawal -H 'Content-Type: application/json' -d '{"amount":30}'
+curl -i -X DELETE localhost:8080/accounts/$GRACE
 ```
 
 Sans `jq`, il suffit de copier l’`id` renvoyé par la création à la main.
@@ -81,10 +81,10 @@ Sans `jq`, il suffit de copier l’`id` renvoyé par la création à la main.
 Exemple d’export CSV :
 
 ```csv
-id,type,montant,compteSource,compteDest,date
-ca0871a6-b8fd-4654-9588-34d959ffddf0,Depot,100,,06136961-7d51-4085-ae92-30913392ed5a,2026-12-06T20:38:08.480710779Z
-534d8292-1077-478b-8b1c-90a33be2c15d,Retrait,20.5,06136961-7d51-4085-ae92-30913392ed5a,,2026-12-06T20:38:08.498138140Z
-8bd9048d-1347-44c8-8d4d-bc46fda519cd,Virement,30,06136961-7d51-4085-ae92-30913392ed5a,f40dd556-26ec-4e8c-bfac-1910a4f20033,2026-12-06T20:38:08.511713520Z
+id,type,amount,sourceAccountId,destinationAccountId,timestamp
+ca0871a6-b8fd-4654-9588-34d959ffddf0,Deposit,100,,06136961-7d51-4085-ae92-30913392ed5a,2026-12-06T20:38:08.480710779Z
+534d8292-1077-478b-8b1c-90a33be2c15d,Withdrawal,20.5,06136961-7d51-4085-ae92-30913392ed5a,,2026-12-06T20:38:08.498138140Z
+8bd9048d-1347-44c8-8d4d-bc46fda519cd,Transfer,30,06136961-7d51-4085-ae92-30913392ed5a,f40dd556-26ec-4e8c-bfac-1910a4f20033,2026-12-06T20:38:08.511713520Z
 ```
 
 ## Règles métier
@@ -99,9 +99,9 @@ ca0871a6-b8fd-4654-9588-34d959ffddf0,Depot,100,,06136961-7d51-4085-ae92-30913392
 
 Les comptes et l’historique sont stockés dans un même `Ref` ZIO. Chaque opération est une fonction pure de l’état courant vers le nouvel état, appliquée par un seul `Ref.modify`. Pour un virement, cette fonction vérifie le solde, débite la source, crédite la destination et ajoute la transaction. `Ref.modify` est atomique : aucune autre opération ne peut s’intercaler, et un refus laisse l’état inchangé. Il n’y a ni verrou ni état intermédiaire visible.
 
-L’export CSV et le classement sont des fonctions pures (`Rapports`) appliquées à un instantané lu en une fois. Ils reflètent donc toujours un état cohérent, même pendant des virements.
+L’export CSV et le classement sont des fonctions pures (`Reports`) appliquées à un instantané lu en une fois. Ils reflètent donc toujours un état cohérent, même pendant des virements.
 
-Le test `applique atomiquement 1 000 virements concurrents sur les mêmes comptes` le prouve : il lance 1 000 virements d’une unité en parallèle depuis un compte qui en contient 600. Il vérifie exactement 600 succès et 400 refus, l’absence de solde négatif, la conservation de la somme des soldes et la présence de chaque virement réussi dans l’historique.
+Le test `applies 1,000 concurrent transfers between the same accounts atomically` le prouve : il lance 1 000 virements d’une unité en parallèle depuis un compte qui en contient 600. Il vérifie exactement 600 succès et 400 refus, l’absence de solde négatif, la conservation de la somme des soldes et la présence de chaque virement réussi dans l’historique.
 
 ## Tests
 
@@ -111,18 +111,18 @@ sbt test
 
 | Fichier | Contenu |
 |---|---|
-| `BanqueEnMemoireSpec` | Règles métier du service et test de concurrence |
-| `RapportsSpec` | Export CSV et classement des comptes |
+| `InMemoryBankSpec` | Règles métier du service et test de concurrence |
+| `ReportsSpec` | Export CSV et classement des comptes |
 | `api/ApiSpec` | Routes HTTP et codes de retour, avec un service bouchonné |
 
 ## Structure
 
 ```
-src/main/scala/minibanque/
-├── Compte.scala, Transaction.scala   modèles
-├── BanqueService.scala               contrat du service et ADT des erreurs
-├── BanqueEnMemoire.scala             implémentation sur un Ref ZIO
-├── Rapports.scala                    export CSV et top N, en fonctions pures
+src/main/scala/minibank/
+├── Account.scala, Transaction.scala  modèles
+├── BankService.scala                 contrat du service et ADT des erreurs
+├── InMemoryBank.scala                implémentation sur un Ref ZIO
+├── Reports.scala                     export CSV et top N, en fonctions pures
 ├── Main.scala                        point d'entrée du serveur
 └── api/
     ├── Endpoints.scala               description des routes (sert aussi à Swagger)
