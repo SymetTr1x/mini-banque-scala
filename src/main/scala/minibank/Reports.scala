@@ -1,4 +1,4 @@
-package minibanque
+package minibank
 
 /** Reports computed from a snapshot of the data.
   *
@@ -6,10 +6,10 @@ package minibanque
   * accounts with a single `Ref.get` and passes them here, so each report is based on a consistent state, even while
   * transfers run concurrently.
   */
-object Rapports:
+object Reports:
 
   /** Export columns, in the order of the fields of [[Transaction]]. */
-  val csvHeader: String = "id,type,montant,compteSource,compteDest,date"
+  val csvHeader: String = "id,type,amount,sourceAccountId,destinationAccountId,timestamp"
 
   /** Exports the history as CSV, one transaction per line, in the order received.
     *
@@ -27,12 +27,12 @@ object Rapports:
   private def csvLine(t: Transaction): String =
     List(
       t.id.toString,
-      t.typeTransaction.toString,
+      t.transactionType.toString,
       // toPlainString avoids forms such as "1E+3" that a spreadsheet would misread.
-      t.montant.bigDecimal.toPlainString,
-      t.compteSource.fold("")(_.toString),
-      t.compteDest.fold("")(_.toString),
-      t.date.toString
+      t.amount.bigDecimal.toPlainString,
+      t.sourceAccountId.fold("")(_.toString),
+      t.destinationAccountId.fold("")(_.toString),
+      t.timestamp.toString
     ).mkString(",")
 
   /** Returns the `n` accounts with the highest balance, from the largest balance to the smallest.
@@ -41,13 +41,13 @@ object Rapports:
     * from a `Map` with no guaranteed order. If `n` is zero or negative, the list is empty. If it exceeds the number of
     * accounts, all accounts are returned.
     */
-  def topAccounts(accounts: Seq[Compte], n: Int): List[Compte] =
+  def topAccounts(accounts: Seq[Account], n: Int): List[Account] =
     if n <= 0 then Nil
     else accounts.sorted(using byBalanceDescending).take(n).toList
 
-  private val byBalanceDescending: Ordering[Compte] =
+  private val byBalanceDescending: Ordering[Account] =
     Ordering
-      .by[Compte, BigDecimal](_.solde)
+      .by[Account, BigDecimal](_.balance)
       .reverse
-      .orElseBy(_.titulaire)
+      .orElseBy(_.holder)
       .orElseBy(_.id)
